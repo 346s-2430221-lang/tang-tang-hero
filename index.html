@@ -37,14 +37,17 @@ button:active{transform:scale(.98);background:#3472a5}
 const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d');
 const stats=document.querySelector('#stats'),timeEl=document.querySelector('#time'),xpbar=document.querySelector('#xp');
 const overlay=document.querySelector('#overlay'),choices=document.querySelector('#choices');
-let W=0,H=0,dpr=1,last=0,elapsed=0,spawn=0,gameOver=false,paused=false;
+let W=0,H=0,dpr=1,last=0,elapsed=0,spawn=0,gameOver=false,paused=true;
 function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
 addEventListener('resize',resize);resize();
 const player={x:W/2,y:H/2,r:15,hp:5,maxHp:5,speed:190,damage:1,fireRate:.65,range:390,level:1,xp:0,next:5,shots:0};
 let enemies=[],bullets=[],gems=[],particles=[],missiles=[],lightningFX=[],starShots=[];
+let fireballs=[],boomerangs=[],laserFX=[];
+let fireballTimer=0,boomerangTimer=0,laserTimer=0;
+let heroClass='';
 let bossSpawnAt=60,bossNumber=0,bossWeapon=false,starTimer=0,glitchTimer=0;
 let glitchWeapon=false,glitchShots=[],glitchRank=0;
-let kills=0,droneTimer=0,lightningTimer=0,missileTimer=0,unlocked={drone:false,lightning:false,missile:false,glitch:false},evolved={drone:false,lightning:false,missile:false};
+let kills=0,droneTimer=0,lightningTimer=0,missileTimer=0,unlocked={drone:false,lightning:false,missile:false,glitch:false,fireball:false,boomerang:false,laser:false},evolved={drone:false,lightning:false,missile:false};
 const toast=document.querySelector('#toast');let toastTimer=0;
 function announce(msg){toast.textContent=msg;toast.style.display='block';toastTimer=3;}
 const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault()});
@@ -69,12 +72,18 @@ let fire=0;
 function shoot(){const target=nearest();if(!target)return;const a=Math.atan2(target.y-player.y,target.x-player.x),v=440;bullets.push({x:player.x,y:player.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,r:5,life:1.2,damage:player.damage});}
 function gainXP(n){player.xp+=n;if(player.xp>=player.next){player.xp-=player.next;player.level++;player.next=Math.ceil(player.next*1.35);levelUp()}}
 const upgrades=[
+{name:'화염구 무기',desc:'새 무기! 폭발하는 화염구를 발사해.',apply:()=>{unlocked.fireball=true;announce('🔥 화염구 획득!')}},
+{name:'부메랑 무기',desc:'돌아오는 부메랑으로 적을 공격해.',apply:()=>{unlocked.boomerang=true;announce('🪃 부메랑 획득!')}},
+{name:'레이저 무기',desc:'가까운 적에게 관통 레이저를 발사해.',apply:()=>{unlocked.laser=true;announce('🔷 레이저 획득!')}},
 {name:'강력한 탄환',desc:'공격력이 1 증가해!',apply:()=>player.damage++},
 {name:'빠른 연사',desc:'공격 속도가 20% 빨라져!',apply:()=>player.fireRate=Math.max(.18,player.fireRate*.8)},
 {name:'튼튼한 체력',desc:'최대 체력 +1, 체력도 회복!',apply:()=>{player.maxHp++;player.hp=Math.min(player.maxHp,player.hp+1)}},
 {name:'이동 속도',desc:'이동 속도가 12% 증가해!',apply:()=>player.speed*=1.12},
 {name:'자석 범위',desc:'경험치 획득 범위가 넓어져!',apply:()=>player.range+=65}
 ];
+function chooseClass(id){heroClass=id;const c={assault:()=>{player.damage+=1;player.fireRate*=.82},sniper:()=>{player.damage+=2;player.fireRate*=1.28;player.range+=100},engineer:()=>{unlocked.drone=true;player.range+=45},guardian:()=>{player.maxHp+=3;player.hp+=3;player.speed*=.92}};c[id]();paused=false;overlay.style.display='none';last=performance.now();announce('직업 선택 완료! '+classNames[id]);}
+const classNames={assault:'돌격병',sniper:'저격수',engineer:'기술자',guardian:'수호자'};
+function showClassSelect(){paused=true;overlay.style.display='flex';document.querySelector('#panelTitle').textContent='⚔ 직업 선택';document.querySelector('#panelDesc').textContent='직업마다 시작 능력과 플레이 방식이 달라!';choices.innerHTML='';const list=[['assault','🔫 돌격병','공격력 +1 · 공격 속도 빠름'],['sniper','🎯 저격수','공격력 +2 · 사거리 증가 · 연사 느림'],['engineer','🛠 기술자','수호 드론 시작 · 자석 범위 증가'],['guardian','🛡 수호자','최대 체력 +3 · 이동 속도 약간 감소']];for(const [id,name,desc] of list){const b=document.createElement('button');b.innerHTML=name+'<br><small style="font-weight:400">'+desc+'</small>';b.onclick=()=>chooseClass(id);choices.appendChild(b)}}
 function levelUp(){paused=true;overlay.style.display='flex';document.querySelector('#panelTitle').textContent='✨ 레벨 업!';document.querySelector('#panelDesc').textContent='강화 하나를 선택해!';choices.innerHTML='';const picks=[...upgrades].sort(()=>Math.random()-.5).slice(0,3);for(const u of picks){const b=document.createElement('button');b.innerHTML=u.name+'<br><small style="font-weight:400">'+u.desc+'</small>';b.onclick=()=>{u.apply();overlay.style.display='none';paused=false;last=performance.now()};choices.appendChild(b)}}
 function endGame(){gameOver=true;paused=true;overlay.style.display='flex';document.querySelector('#panelTitle').textContent='게임 오버';document.querySelector('#panelDesc').textContent='생존 시간 '+formatTime(elapsed)+' · 도달 레벨 '+player.level;choices.innerHTML='';const b=document.createElement('button');b.textContent='다시 시작';b.onclick=()=>location.reload();choices.appendChild(b)}
 function formatTime(t){const m=Math.floor(t/60),s=Math.floor(t%60);return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')}
@@ -92,16 +101,22 @@ function update(dt){
  if(unlocked.drone){droneTimer-=dt;if(droneTimer<=0){const t=nearest();if(t){const a=Math.atan2(t.y-player.y,t.x-player.x);const power=evolved.drone?2:1;const spread=evolved.drone ? 0.16 : 0;for(const offset of (evolved.drone?[-spread,spread]:[0])){const ang=a+offset;bullets.push({x:player.x+Math.cos(ang)*27,y:player.y+Math.sin(ang)*27,vx:Math.cos(ang)*560,vy:Math.sin(ang)*560,r:5,life:1.3,damage:power})}droneTimer=evolved.drone ? 0.48 : 0.8}}}
  if(unlocked.lightning){lightningTimer-=dt;if(lightningTimer<=0){const t=nearest();if(t){t.hp-=evolved.lightning?6:3;lightningFX.push({x:t.x,y:t.y,life:.28});if(evolved.lightning){for(const e of enemies){if(e!==t&&Math.hypot(e.x-t.x,e.y-t.y)<115)e.hp-=3}}for(let j=enemies.length-1;j>=0;j--){if(enemies[j].hp<=0)defeatEnemy(enemies[j],j)}}lightningTimer=evolved.lightning?1.6:2.6}}
  if(unlocked.missile){missileTimer-=dt;if(missileTimer<=0){const t=nearest();if(t)missiles.push({x:player.x,y:player.y,target:t,life:3,damage:evolved.missile?8:4,radius:evolved.missile?115:72});missileTimer=evolved.missile?3:4.5}}
+ if(unlocked.fireball){fireballTimer-=dt;if(fireballTimer<=0){const t=nearest();if(t){const a=Math.atan2(t.y-player.y,t.x-player.x);fireballs.push({x:player.x,y:player.y,vx:Math.cos(a)*350,vy:Math.sin(a)*350,life:2.2,damage:5,radius:75});}fireballTimer=2.4}}
+ if(unlocked.boomerang){boomerangTimer-=dt;if(boomerangTimer<=0){const t=nearest();if(t){const a=Math.atan2(t.y-player.y,t.x-player.x);boomerangs.push({x:player.x,y:player.y,vx:Math.cos(a)*390,vy:Math.sin(a)*390,life:.65,returning:false,hitSet:[]});}boomerangTimer=2.8}}
+ if(unlocked.laser){laserTimer-=dt;if(laserTimer<=0){const t=nearest();if(t){t.hp-=7;laserFX.push({x1:player.x,y1:player.y,x2:t.x,y2:t.y,life:.22});for(let j=enemies.length-1;j>=0;j--){if(enemies[j].hp<=0)defeatEnemy(enemies[j],j)}}laserTimer=2.6}}
  if(bossWeapon){starTimer-=dt;if(starTimer<=0){const t=nearest();if(t)starShots.push({x:player.x,y:player.y,vx:0,vy:0,target:t,life:2.2,damage:5,hits:0,hitSet:[]});starTimer=1.35}}
  if(glitchWeapon){glitchTimer-=dt;if(glitchTimer<=0){const t=nearest();if(t){const a=Math.atan2(t.y-player.y,t.x-player.x),mode=Math.floor(Math.random()*3);glitchShots.push({x:player.x,y:player.y,vx:Math.cos(a)*620,vy:Math.sin(a)*620,life:1.6,damage:mode===0?9+(glitchRank-1)*3:5+(glitchRank-1)*2,mode,hitSet:[]});if(glitchRank>=4){const side=a+.22;glitchShots.push({x:player.x,y:player.y,vx:Math.cos(side)*620,vy:Math.sin(side)*620,life:1.6,damage:7,mode:1,hitSet:[]})}}glitchTimer=Math.max(.32,.95-(glitchRank-1)*.14)}}
  for(const e of enemies){let a=Math.atan2(player.y-e.y,player.x-e.x);e.x+=Math.cos(a)*e.speed*dt;e.y+=Math.sin(a)*e.speed*dt;if(Math.hypot(e.x-player.x,e.y-player.y)<e.r+player.r){e.hit=(e.hit||0)-dt;if(e.hit<=0){player.hp-=e.damage;e.hit=.8;if(player.hp<=0)endGame()}}}
  for(let i=bullets.length-1;i>=0;i--){const b=bullets[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;let hit=false;for(let j=enemies.length-1;j>=0;j--){const e=enemies[j];if(Math.hypot(e.x-b.x,e.y-b.y)<e.r+b.r){e.hp-=b.damage;hit=true;if(e.hp<=0)defeatEnemy(e,j);break}}if(hit||b.life<=0||b.x< -30||b.x>W+30||b.y< -30||b.y>H+30)bullets.splice(i,1)}
  for(let i=missiles.length-1;i>=0;i--){const m=missiles[i];m.life-=dt;if(!enemies.includes(m.target)&&enemies.length)m.target=nearest();if(m.target&&enemies.includes(m.target)){const a=Math.atan2(m.target.y-m.y,m.target.x-m.x);m.x+=Math.cos(a)*310*dt;m.y+=Math.sin(a)*310*dt;if(Math.hypot(m.target.x-m.x,m.target.y-m.y)<m.target.r+10||m.life<=0){for(let j=enemies.length-1;j>=0;j--){const e=enemies[j];if(Math.hypot(e.x-m.x,e.y-m.y)<(m.radius||72)){e.hp-=m.damage;if(e.hp<=0)defeatEnemy(e,j)}}missiles.splice(i,1)}}else missiles.splice(i,1)}
+ for(let i=fireballs.length-1;i>=0;i--){const b=fireballs[i];b.life-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;let hit=false;for(let j=enemies.length-1;j>=0;j--){const e=enemies[j];if(Math.hypot(e.x-b.x,e.y-b.y)<e.r+9){hit=true;for(let k=enemies.length-1;k>=0;k--){const q=enemies[k];if(Math.hypot(q.x-b.x,q.y-b.y)<b.radius){q.hp-=b.damage;if(q.hp<=0)defeatEnemy(q,k)}}break}}if(hit||b.life<=0)fireballs.splice(i,1)}
+ for(let i=boomerangs.length-1;i>=0;i--){const b=boomerangs[i];b.life-=dt;if(b.life<=0)b.returning=true;if(b.returning){const a=Math.atan2(player.y-b.y,player.x-b.x);b.x+=Math.cos(a)*520*dt;b.y+=Math.sin(a)*520*dt;if(Math.hypot(player.x-b.x,player.y-b.y)<22){boomerangs.splice(i,1);continue}}else{b.x+=b.vx*dt;b.y+=b.vy*dt}for(let j=enemies.length-1;j>=0;j--){const e=enemies[j];if(!b.hitSet.includes(e)&&Math.hypot(e.x-b.x,e.y-b.y)<e.r+10){b.hitSet.push(e);e.hp-=4;if(e.hp<=0)defeatEnemy(e,j)}}}
+ for(let i=laserFX.length-1;i>=0;i--){laserFX[i].life-=dt;if(laserFX[i].life<=0)laserFX.splice(i,1)}
  for(let i=glitchShots.length-1;i>=0;i--){const b=glitchShots[i];b.life-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;let remove=false;for(let j=enemies.length-1;j>=0;j--){const e=enemies[j];if(!b.hitSet.includes(e)&&Math.hypot(e.x-b.x,e.y-b.y)<e.r+10){b.hitSet.push(e);e.hp-=b.damage;if(b.mode===1){for(const other of enemies){if(other!==e&&Math.hypot(other.x-e.x,other.y-e.y)<95)other.hp-=3}}if(b.mode===2){b.x=e.x+rand(-35,35);b.y=e.y+rand(-35,35)}for(let k=enemies.length-1;k>=0;k--){if(enemies[k].hp<=0)defeatEnemy(enemies[k],k)}if(b.mode!==2){remove=true;break}}}if(remove||b.life<=0||b.x< -40||b.x>W+40||b.y< -40||b.y>H+40)glitchShots.splice(i,1)}
  for(let i=starShots.length-1;i>=0;i--){const b=starShots[i];b.life-=dt;if(!enemies.includes(b.target)&&enemies.length)b.target=nearest();if(b.target&&enemies.includes(b.target)){const a=Math.atan2(b.target.y-b.y,b.target.x-b.x);b.vx=Math.cos(a)*570;b.vy=Math.sin(a)*570;b.x+=b.vx*dt;b.y+=b.vy*dt;for(let j=enemies.length-1;j>=0;j--){const e=enemies[j];if(!b.hitSet.includes(e)&&Math.hypot(e.x-b.x,e.y-b.y)<e.r+8){b.hitSet.push(e);e.hp-=b.damage;b.hits++;if(e.hp<=0)defeatEnemy(e,j);if(b.hits>=3){starShots.splice(i,1);break}}}}else starShots.splice(i,1);if(starShots[i]&&b.life<=0)starShots.splice(i,1)}
  for(let i=lightningFX.length-1;i>=0;i--){lightningFX[i].life-=dt;if(lightningFX[i].life<=0)lightningFX.splice(i,1)}
  for(let i=gems.length-1;i>=0;i--){const g=gems[i],d=Math.hypot(player.x-g.x,player.y-g.y);if(d<player.range){const a=Math.atan2(player.y-g.y,player.x-g.x);g.x+=Math.cos(a)*Math.min(450*dt,d);g.y+=Math.sin(a)*Math.min(450*dt,d)}if(d<player.r+g.r+5){gainXP(1);gems.splice(i,1)}}
- stats.textContent='❤️ '+player.hp+'/'+player.maxHp+'　LV.'+player.level+'　⚔ '+player.damage+'　☠ '+kills+(bossWeapon?'　🌠캐논':'')+(glitchWeapon?'　🌀오류 R'+glitchRank:'')+(Object.values(evolved).some(Boolean)?'　🌟진화':'');timeEl.textContent=formatTime(elapsed);xpbar.style.width=(player.xp/player.next*100)+'%';
+ stats.textContent=(classNames[heroClass]||'영웅')+'　❤️ '+player.hp+'/'+player.maxHp+'　LV.'+player.level+'　⚔ '+player.damage+'　☠ '+kills+(bossWeapon?'　🌠캐논':'')+(glitchWeapon?'　🌀오류 R'+glitchRank:'')+(Object.values(evolved).some(Boolean)?'　🌟진화':'');timeEl.textContent=formatTime(elapsed);xpbar.style.width=(player.xp/player.next*100)+'%';
 }
 function draw(){
  ctx.clearRect(0,0,W,H);ctx.fillStyle='#172538';ctx.fillRect(0,0,W,H);
@@ -110,6 +125,9 @@ function draw(){
  for(const m of missiles){ctx.fillStyle='#ff9d45';ctx.beginPath();ctx.arc(m.x,m.y,8,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff0a6';ctx.stroke()}
  for(const fx of lightningFX){ctx.strokeStyle='#a8f7ff';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(fx.x-12,fx.y-34);ctx.lineTo(fx.x+5,fx.y-8);ctx.lineTo(fx.x-7,fx.y+4);ctx.lineTo(fx.x+12,fx.y+28);ctx.stroke()}
  if(unlocked.drone){const a=elapsed*2.4;ctx.fillStyle=evolved.drone?'#ffd66b':'#b7f2ff';ctx.beginPath();ctx.arc(player.x+Math.cos(a)*31,player.y+Math.sin(a)*31,8,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.stroke()}
+ for(const b of fireballs){ctx.fillStyle='#ff8b32';ctx.shadowColor='#ff5a24';ctx.shadowBlur=18;ctx.beginPath();ctx.arc(b.x,b.y,11,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0}
+ for(const b of boomerangs){ctx.save();ctx.translate(b.x,b.y);ctx.rotate(elapsed*12);ctx.strokeStyle='#7dffcf';ctx.lineWidth=5;ctx.beginPath();ctx.arc(0,0,10,0,Math.PI*1.55);ctx.stroke();ctx.restore()}
+ for(const l of laserFX){ctx.strokeStyle='#8beaff';ctx.lineWidth=5;ctx.shadowColor='#38cfff';ctx.shadowBlur=16;ctx.beginPath();ctx.moveTo(l.x1,l.y1);ctx.lineTo(l.x2,l.y2);ctx.stroke();ctx.shadowBlur=0}
  for(const b of glitchShots){ctx.save();ctx.translate(b.x,b.y);ctx.rotate(elapsed*8);ctx.fillStyle=b.mode===0?'#ff4df0':b.mode===1?'#54f7ff':'#b5ff55';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=18;ctx.fillRect(-7-glitchRank, -7-glitchRank,14+glitchRank*2,14+glitchRank*2);ctx.restore()}
  for(const b of starShots){ctx.fillStyle='#fff4a6';ctx.shadowColor='#ffe36e';ctx.shadowBlur=16;ctx.beginPath();ctx.arc(b.x,b.y,8,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0}
  for(const b of bullets){ctx.fillStyle='#fff29a';ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.fill()}
@@ -117,7 +135,7 @@ function draw(){
  ctx.fillStyle='#4cc9f0';ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e6fbff';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(player.x+5,player.y-4,3,0,Math.PI*2);ctx.fill();
 }
 function loop(t){const dt=Math.min((t-last)/1000||0,.04);last=t;if(!paused&&!gameOver)update(dt);draw();requestAnimationFrame(loop)}
-last=performance.now();requestAnimationFrame(loop);
+showClassSelect();last=performance.now();requestAnimationFrame(loop);
 })();
 </script>
 </body>
