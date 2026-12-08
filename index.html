@@ -11,6 +11,7 @@ canvas{display:block;width:100%;height:100%;background:#172538}
 .pill{background:#07111dcc;border:1px solid #ffffff2b;border-radius:14px;padding:8px 12px}
 #xpwrap{position:fixed;top:58px;left:12px;right:12px;height:10px;border-radius:10px;background:#ffffff30;overflow:hidden}
 #xp{height:100%;width:0;background:linear-gradient(90deg,#37d6ff,#7bffb2)}
+#toast{position:fixed;top:88px;left:50%;transform:translateX(-50%);background:#07111de8;border:1px solid #7deaff88;border-radius:14px;padding:10px 16px;font-weight:800;display:none;z-index:5;white-space:nowrap;box-shadow:0 6px 24px #0008}
 #hint{position:fixed;bottom:12px;left:0;right:0;text-align:center;color:#d8e6f5;font-size:12px;text-shadow:0 2px 4px #000;pointer-events:none}
 #overlay{position:fixed;inset:0;background:#06101bd9;display:none;align-items:center;justify-content:center;padding:18px}
 .panel{width:min(480px,100%);background:#17283d;border:1px solid #ffffff35;border-radius:22px;padding:22px;box-shadow:0 18px 60px #0009;text-align:center}
@@ -28,6 +29,7 @@ button:active{transform:scale(.98);background:#3472a5}
 <div id="hud"><div class="pill" id="stats">❤️ 5　LV.1</div><div class="pill" id="time">00:00</div></div>
 <div id="xpwrap"><div id="xp"></div></div>
 <div id="joystick"><div id="stick"></div></div>
+<div id="toast"></div>
 <div id="hint">PC: WASD / 방향키 이동　·　모바일: 왼쪽 조이스틱　·　공격은 자동!</div>
 <div id="overlay"><div class="panel"><h1 id="panelTitle">레벨 업!</h1><p id="panelDesc">강화 하나를 선택해!</p><div class="choices" id="choices"></div></div></div>
 <script>
@@ -39,7 +41,10 @@ let W=0,H=0,dpr=1,last=0,elapsed=0,spawn=0,gameOver=false,paused=false;
 function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
 addEventListener('resize',resize);resize();
 const player={x:W/2,y:H/2,r:15,hp:5,maxHp:5,speed:190,damage:1,fireRate:.65,range:390,level:1,xp:0,next:5,shots:0};
-let enemies=[],bullets=[],gems=[],particles=[];
+let enemies=[],bullets=[],gems=[],particles=[],missiles=[],lightningFX=[];
+let kills=0,droneTimer=0,lightningTimer=0,missileTimer=0,unlocked={drone:false,lightning:false,missile:false};
+const toast=document.querySelector('#toast');let toastTimer=0;
+function announce(msg){toast.textContent=msg;toast.style.display='block';toastTimer=3;}
 const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault()});
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 let joy={x:0,y:0},joyPointer=null;const joyEl=document.querySelector('#joystick'),stick=document.querySelector('#stick');
@@ -65,19 +70,31 @@ function levelUp(){paused=true;overlay.style.display='flex';document.querySelect
 function endGame(){gameOver=true;paused=true;overlay.style.display='flex';document.querySelector('#panelTitle').textContent='게임 오버';document.querySelector('#panelDesc').textContent='생존 시간 '+formatTime(elapsed)+' · 도달 레벨 '+player.level;choices.innerHTML='';const b=document.createElement('button');b.textContent='다시 시작';b.onclick=()=>location.reload();choices.appendChild(b)}
 function formatTime(t){const m=Math.floor(t/60),s=Math.floor(t%60);return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')}
 function update(dt){
- elapsed+=dt;spawn+=dt;while(spawn>(elapsed<30?1.05:.68)){spawn-=elapsed<30?1.05:.68;spawnEnemy()}
+ elapsed+=dt;
+ if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)toast.style.display='none'}
+ if(!unlocked.drone&&kills>=30){unlocked.drone=true;announce('🛸 히든 무기 해금: 수호 드론!')}
+ if(!unlocked.lightning&&player.level>=6){unlocked.lightning=true;announce('⚡ 히든 무기 해금: 번개 폭풍!')}
+ if(!unlocked.missile&&elapsed>=120){unlocked.missile=true;announce('🚀 히든 무기 해금: 유도 미사일!')}spawn+=dt;while(spawn>(elapsed<30?1.05:.68)){spawn-=elapsed<30?1.05:.68;spawnEnemy()}
  let mx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,my=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+joy.y;let ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml}
  player.x=Math.max(player.r,Math.min(W-player.r,player.x+mx*player.speed*dt));player.y=Math.max(player.r,Math.min(H-player.r,player.y+my*player.speed*dt));
  fire-=dt;if(fire<=0){shoot();fire=player.fireRate}
+ if(unlocked.drone){droneTimer-=dt;if(droneTimer<=0){const t=nearest();if(t){const a=Math.atan2(t.y-player.y,t.x-player.x);bullets.push({x:player.x+Math.cos(a)*27,y:player.y+Math.sin(a)*27,vx:Math.cos(a)*520,vy:Math.sin(a)*520,r:4,life:1.2,damage:1});droneTimer=.8}}}
+ if(unlocked.lightning){lightningTimer-=dt;if(lightningTimer<=0){const t=nearest();if(t){t.hp-=3;lightningFX.push({x:t.x,y:t.y,life:.22});if(t.hp<=0){gems.push({x:t.x,y:t.y,r:7});enemies.splice(enemies.indexOf(t),1);kills++}}lightningTimer=2.6}}
+ if(unlocked.missile){missileTimer-=dt;if(missileTimer<=0){const t=nearest();if(t)missiles.push({x:player.x,y:player.y,target:t,life:3,damage:4});missileTimer=4.5}}
  for(const e of enemies){let a=Math.atan2(player.y-e.y,player.x-e.x);e.x+=Math.cos(a)*e.speed*dt;e.y+=Math.sin(a)*e.speed*dt;if(Math.hypot(e.x-player.x,e.y-player.y)<e.r+player.r){e.hit=(e.hit||0)-dt;if(e.hit<=0){player.hp-=e.damage;e.hit=.8;if(player.hp<=0)endGame()}}}
- for(let i=bullets.length-1;i>=0;i--){const b=bullets[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;let hit=false;for(let j=enemies.length-1;j>=0;j--){const e=enemies[j];if(Math.hypot(e.x-b.x,e.y-b.y)<e.r+b.r){e.hp-=b.damage;hit=true;if(e.hp<=0){gems.push({x:e.x,y:e.y,r:7});if(e.tough)gems.push({x:e.x+7,y:e.y,r:7}) ;enemies.splice(j,1)}break}}if(hit||b.life<=0||b.x< -30||b.x>W+30||b.y< -30||b.y>H+30)bullets.splice(i,1)}
+ for(let i=bullets.length-1;i>=0;i--){const b=bullets[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;let hit=false;for(let j=enemies.length-1;j>=0;j--){const e=enemies[j];if(Math.hypot(e.x-b.x,e.y-b.y)<e.r+b.r){e.hp-=b.damage;hit=true;if(e.hp<=0){kills++;gems.push({x:e.x,y:e.y,r:7});if(e.tough)gems.push({x:e.x+7,y:e.y,r:7}) ;enemies.splice(j,1)}break}}if(hit||b.life<=0||b.x< -30||b.x>W+30||b.y< -30||b.y>H+30)bullets.splice(i,1)}
+ for(let i=missiles.length-1;i>=0;i--){const m=missiles[i];m.life-=dt;if(!enemies.includes(m.target)&&enemies.length)m.target=nearest();if(m.target&&enemies.includes(m.target)){const a=Math.atan2(m.target.y-m.y,m.target.x-m.x);m.x+=Math.cos(a)*310*dt;m.y+=Math.sin(a)*310*dt;if(Math.hypot(m.target.x-m.x,m.target.y-m.y)<m.target.r+10||m.life<=0){for(let j=enemies.length-1;j>=0;j--){const e=enemies[j];if(Math.hypot(e.x-m.x,e.y-m.y)<72){e.hp-=m.damage;if(e.hp<=0){gems.push({x:e.x,y:e.y,r:7});enemies.splice(j,1);kills++}}}missiles.splice(i,1)}}else missiles.splice(i,1)}
+ for(let i=lightningFX.length-1;i>=0;i--){lightningFX[i].life-=dt;if(lightningFX[i].life<=0)lightningFX.splice(i,1)}
  for(let i=gems.length-1;i>=0;i--){const g=gems[i],d=Math.hypot(player.x-g.x,player.y-g.y);if(d<player.range){const a=Math.atan2(player.y-g.y,player.x-g.x);g.x+=Math.cos(a)*Math.min(450*dt,d);g.y+=Math.sin(a)*Math.min(450*dt,d)}if(d<player.r+g.r+5){gainXP(1);gems.splice(i,1)}}
- stats.textContent='❤️ '+player.hp+'/'+player.maxHp+'　LV.'+player.level+'　⚔ '+player.damage;timeEl.textContent=formatTime(elapsed);xpbar.style.width=(player.xp/player.next*100)+'%';
+ stats.textContent='❤️ '+player.hp+'/'+player.maxHp+'　LV.'+player.level+'　⚔ '+player.damage+'　☠ '+kills;timeEl.textContent=formatTime(elapsed);xpbar.style.width=(player.xp/player.next*100)+'%';
 }
 function draw(){
  ctx.clearRect(0,0,W,H);ctx.fillStyle='#172538';ctx.fillRect(0,0,W,H);
  ctx.strokeStyle='#ffffff0b';ctx.lineWidth=1;for(let x=0;x<W;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=48){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
  for(const g of gems){ctx.fillStyle='#45e5ff';ctx.beginPath();ctx.arc(g.x,g.y,g.r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#c7faff';ctx.stroke()}
+ for(const m of missiles){ctx.fillStyle='#ff9d45';ctx.beginPath();ctx.arc(m.x,m.y,8,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff0a6';ctx.stroke()}
+ for(const fx of lightningFX){ctx.strokeStyle='#a8f7ff';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(fx.x-12,fx.y-34);ctx.lineTo(fx.x+5,fx.y-8);ctx.lineTo(fx.x-7,fx.y+4);ctx.lineTo(fx.x+12,fx.y+28);ctx.stroke()}
+ if(unlocked.drone){const a=elapsed*2.4;ctx.fillStyle='#b7f2ff';ctx.beginPath();ctx.arc(player.x+Math.cos(a)*31,player.y+Math.sin(a)*31,7,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.stroke()}
  for(const b of bullets){ctx.fillStyle='#fff29a';ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.fill()}
  for(const e of enemies){ctx.fillStyle=e.tough?'#c15b45':'#e46a74';ctx.beginPath();ctx.arc(e.x,e.y,e.r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#ffd2d2';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#3a1720';ctx.fillRect(e.x-e.r,e.y-e.r-8,e.r*2,4);ctx.fillStyle='#8dff9a';ctx.fillRect(e.x-e.r,e.y-e.r-8,e.r*2*Math.max(0,e.hp/(e.tough?4:2)),4)}
  ctx.fillStyle='#4cc9f0';ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e6fbff';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(player.x+5,player.y-4,3,0,Math.PI*2);ctx.fill();
