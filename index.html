@@ -74,7 +74,10 @@ function update(dt){
  if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)toast.style.display='none'}
  if(!unlocked.drone&&kills>=30){unlocked.drone=true;announce('🛸 히든 무기 해금: 수호 드론!')}
  if(!unlocked.lightning&&player.level>=6){unlocked.lightning=true;announce('⚡ 히든 무기 해금: 번개 폭풍!')}
- if(!unlocked.missile&&elapsed>=120){unlocked.missile=true;announce('🚀 히든 무기 해금: 유도 미사일!')}\n if(unlocked.drone&&!evolved.drone&&player.level>=8){evolved.drone=true;announce('🌟 무기 진화! 폭격 드론으로 강화!')}\n if(unlocked.lightning&&!evolved.lightning&&player.level>=10){evolved.lightning=true;announce('🌟 무기 진화! 천둥의 심판으로 강화!')}\n if(unlocked.missile&&!evolved.missile&&player.level>=12){evolved.missile=true;announce('🌟 무기 진화! 핵융합 미사일로 강화!')}spawn+=dt;while(spawn>(elapsed<30?1.05:.68)){spawn-=elapsed<30?1.05:.68;spawnEnemy()}
+ if(!unlocked.missile&&elapsed>=120){unlocked.missile=true;announce('🚀 히든 무기 해금: 유도 미사일!')}
+ if(unlocked.drone&&!evolved.drone&&player.level>=8){evolved.drone=true;announce('🌟 무기 진화! 폭격 드론으로 강화!')}
+ if(unlocked.lightning&&!evolved.lightning&&player.level>=10){evolved.lightning=true;announce('🌟 무기 진화! 천둥의 심판으로 강화!')}
+ if(unlocked.missile&&!evolved.missile&&player.level>=12){evolved.missile=true;announce('🌟 무기 진화! 핵융합 미사일로 강화!')}spawn+=dt;while(spawn>(elapsed<30?1.05:.68)){spawn-=elapsed<30?1.05:.68;spawnEnemy()}
  let mx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,my=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+joy.y;let ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml}
  player.x=Math.max(player.r,Math.min(W-player.r,player.x+mx*player.speed*dt));player.y=Math.max(player.r,Math.min(H-player.r,player.y+my*player.speed*dt));
  fire-=dt;if(fire<=0){shoot();fire=player.fireRate}
